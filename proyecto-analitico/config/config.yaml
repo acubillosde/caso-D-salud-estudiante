@@ -1,0 +1,71 @@
+# Configuración del proyecto analítico del Caso D (salud).
+
+warehouse:
+  host_env: WAREHOUSE_HOST
+  port_env: WAREHOUSE_PORT
+  db_env: WAREHOUSE_DB_NAME
+  password_env: DATA_SCIENTIST_SALUD_PASSWORD
+  usuario: data_scientist_salud
+  host_default: localhost
+  port_default: "5433"
+  db_default: dw_curso_mlops
+  esquema: curated_salud
+  tabla: egresos_features
+
+# Segunda conexión, solo para la auditoría de equidad extendida (Sprint
+# 2): nivel_socioeconomico/seguro_medico no están en curated_salud ni en
+# el acceso de staging de data_scientist_salud (ver
+# infra-curso-mlops/infra/docker/init-db/sql/salud/05-roles.sql) -- ampliar ese acceso
+# requiere aprobación del Comité de Ética/Calidad simulado. Se simula esa
+# aprobación puntual con el rol de steward, que sí tiene lectura completa
+# de staging_salud.
+auditoria_equidad:
+  usuario_steward: data_steward_salud
+  password_env_steward: DATA_STEWARD_SALUD_PASSWORD
+  esquema_staging: staging_salud
+  tabla_staging: egresos
+  columnas_sensibles: [paciente_id, nivel_socioeconomico, seguro_medico]
+
+features:
+  columna_objetivo: readmision_30_dias
+  # TODO (estudiante): define aquí el mapa de codificación entero -> valor
+  # para `genero` (ver Sprint 1 de caso.md). Debe quedar con esta forma:
+  #   columnas_categoricas:
+  #     genero: {valor_categoria: entero, ...}
+  # Revisa los valores reales de esa columna en curated_salud.egresos_features
+  # (ver `cli.py cargar` o el notebook de EDA) antes de fijar el mapa.
+  columnas_categoricas: {}
+  # TODO (estudiante): lista las variables clínicas de entrada del modelo
+  # (ver Sprint 1 de caso.md: comorbilidades, utilización de servicios,
+  # seguimiento ambulatorio) -- deben ser columnas reales de
+  # curated_salud.egresos_features, excluyendo el identificador y el target.
+  variables_clinicas: []
+
+modelos:
+  estrategia_a:
+    tipo: logistic_regression
+    parametros: {max_iter: 2000}
+  estrategia_c:
+    tipo: gradient_boosting
+    parametros: {random_state: 42}
+  nombre_registro_mlflow: readmision-hospitalaria
+  experimento_mlflow: readmision-hospitalaria-proyecto-analitico
+  tracking_uri_default: "sqlite:///mlflow.db"
+  # Umbral de confianza para la vía automática (human-in-the-loop,
+  # Sprint 2, Estrategia C): casos con probabilidad de BAJO riesgo por
+  # encima de este umbral califican para la vía automática.
+  umbral_confianza_via_automatica: 0.7
+
+validacion:
+  # Variables sensibles que nunca pueden ser feature de entrada, además
+  # del identificador y el target.
+  variables_excluidas: [nivel_socioeconomico, seguro_medico, fecha_alta, paciente_id]
+  # Ejes de auditoría obligatoria (Sprint 1): sensibilidad/especificidad
+  # por banda de edad y por género -- no solo el desempeño agregado.
+  bandas_edad: [0, 40, 60, 75, 100]
+  etiquetas_bandas_edad: ["<40", "40-60", "60-75", "75+"]
+  columna_sesgo_genero: genero
+  brecha_recall_maxima_aceptable: 0.15
+
+monitoreo:
+  drift_share_umbral: 0.3
