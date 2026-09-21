@@ -5,6 +5,7 @@ Uso:
     python cli.py cargar
     python cli.py entrenar --estrategia c --registrar
     python cli.py validar
+    python cli.py monitorear-drift
 """
 from __future__ import annotations
 
@@ -17,6 +18,7 @@ from salud.config import RUTA_CONFIG_DEFAULT, cargar_config
 from salud.data.loader import cargar_egresos, cargar_variables_sensibles_auditoria
 from salud.features.build_features import columnas_features, construir_matriz_features
 from salud.models.train import entrenar as entrenar_modelo, entrenar_modelo_base
+from salud.monitoring.drift import evaluar_drift, guardar_reporte_html, particionar_referencia_actual
 from salud.validation.checks import (
     auditar_equidad_extendida,
     auditar_por_banda_edad_y_genero,
@@ -92,6 +94,30 @@ def validar(config_path: Path = typer.Option(RUTA_CONFIG_DEFAULT, "--config")) -
     }
     typer.echo(f"Validación completa: {resultado}")
     return resultado
+
+
+@app.command("monitorear-drift")
+def monitorear_drift(
+    guardar_html: Optional[Path] = typer.Option(None),
+    config_path: Path = typer.Option(RUTA_CONFIG_DEFAULT, "--config"),
+) -> dict:
+    """Corre Evidently sobre una partición 50/50 (ver docstring de `monitoring.drift`)."""
+    config = cargar_config(config_path)
+    df = cargar_egresos(config)
+    df_referencia, df_actual = particionar_referencia_actual(df)
+
+    resultado = evaluar_drift(df_referencia, df_actual, config)
+    if guardar_html:
+        ruta = guardar_reporte_html(resultado["reporte"], guardar_html)
+        typer.echo(f"Reporte guardado en {ruta}")
+
+    resumen = {
+        "share_of_drifted_columns": resultado["share_of_drifted_columns"],
+        "dataset_drift_detectado": resultado["dataset_drift_detectado"],
+        "alerta_disparada": resultado["alerta_disparada"],
+    }
+    typer.echo(resumen)
+    return resumen
 
 
 if __name__ == "__main__":
